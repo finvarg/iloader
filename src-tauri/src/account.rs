@@ -140,22 +140,23 @@ pub fn invalidate_account(sideloader_state: State<'_, SideloaderMutex>) {
 }
 
 #[tauri::command]
-pub fn reset_anisette_state(
-    app: AppHandle, // sideloader_state: State<'_, SideloaderMutex>,
-) -> Result<bool, AppError> {
-    // I failed to consider when designing the api like this that it would require you to be signed in...
-    // maybe i should try thinking ahead
-    // let mut sideloader = SideloaderGuard::take(&sideloader_state)?;
-    // let provider_guard = sideloader
-    //     .get_mut()
-    //     .get_dev_session()
-    //     .get_anisette_provider();
-    // let provider = provider_guard.read().await;
-    // let res = provider.reset_anisette_state()?;
+pub fn reset_anisette_state(handle: AppHandle) -> Result<bool, AppError> {
+    let storage = create_sideloading_storage(&handle)?;
+    reset_current_anisette(storage.as_ref())
+}
 
-    let storage = create_sideloading_storage(&app)?;
-    let res = storage.delete(ANISETTE_STATE_KEY)?;
-    Ok(res)
+fn reset_current_anisette(
+    storage: &dyn isideload::util::storage::SideloadingStorage,
+) -> Result<bool, AppError> {
+    let previous = storage.retrieve_data(ANISETTE_STATE_KEY)
+        .map_err(|e| AppError::Misc(format!("Failed to read anisette state: {e}")))?;
+    let existed = previous.as_ref().is_some_and(|data| !data.is_empty());
+    if existed {
+        storage.delete(ANISETTE_STATE_KEY)
+            .map_err(|e| AppError::Misc(format!("Failed to reset anisette state: {e}")))?;
+        debug!("Current anisette state reset; account and certificates preserved.");
+    }
+    Ok(existed)
 }
 
 async fn login(
@@ -342,4 +343,32 @@ pub async fn delete_app_id(
     dev_session.delete_app_id(&team, &app_id_id, None).await?;
 
     Ok(())
+}
+
+#[cfg(test)]
+mod anisette_reset_tests {
+    use super::*;
+    use isideload::util::storage::{InMemoryStorage, SideloadingStorage};
+
+    #[test]
+    fn watch_profiles_remain_separate_while_ios_can_reuse_main() {
+        assert!(matches!(ExtensionsBehavior::ReuseMain.with_watch_support(true), ExtensionsBehavior::RegisterAll));
+        assert!(matches!(ExtensionsBehavior::ReuseMain.with_watch_support(false), ExtensionsBehavior::ReuseMain));
+        assert!(matches!(ExtensionsBehavior::RegisterAll.with_watch_support(false), ExtensionsBehavior::RegisterAll));
+    }
+
+    #[test]
+    fn reset_only_current_state_and_allow_repeated_reset() {
+        let storage = InMemoryStorage::new();
+        storage.store_data(ANISETTE_STATE_KEY, b"expired anisette").unwrap();
+        storage.store_data("certificate", b"keep certificate").unwrap();
+        storage.store_data("account", b"keep account").unwrap();
+        storage.store_data("anisette_state", b"keep legacy state").unwrap();
+
+        assert!(reset_current_anisette(&storage).unwrap());
+        assert!(!reset_current_anisette(&storage).unwrap());
+        assert_eq!(storage.retrieve_data("certificate").unwrap().unwrap(), b"keep certificate");
+        assert_eq!(storage.retrieve_data("account").unwrap().unwrap(), b"keep account");
+        assert_eq!(storage.retrieve_data("anisette_state").unwrap().unwrap(), b"keep legacy state");
+    }
 }

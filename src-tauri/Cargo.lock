@@ -2619,8 +2619,7 @@ dependencies = [
 [[package]]
 name = "isideload"
 version = "1.0.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1fe655d960e8da4b8584f1640ea0327877d395bc736ed9d561a1c7efb8d53f99"
+source = "git+https://github.com/finvarg/isideload?rev=c8818f91865f42e15634fed152b1e3636eb6dfd0#c8818f91865f42e15634fed152b1e3636eb6dfd0"
 dependencies = [
  "aes 0.9.4",
  "aes-gcm",
